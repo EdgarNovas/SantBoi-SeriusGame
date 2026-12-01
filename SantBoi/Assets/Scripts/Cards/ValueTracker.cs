@@ -44,8 +44,6 @@ public class ValueTracker : MonoBehaviour
 
         current[index] = updated;
 
-        Debug.Log(effect.Value.ToString() + " " + effect.Amount.ToString());
-
         OnValueChanged?.Invoke(effect.Value, updated, updated - old);
     }
 }

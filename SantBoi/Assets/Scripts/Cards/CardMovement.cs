@@ -24,6 +24,7 @@ public class CardMovement : GestureReceiver
     [SerializeField] bool swipeCommits = true;
 
     [Header("Drag")]
+    [SerializeField] bool canDrag = false;
     [Tooltip("0 = the card only moves horizontally. 1 = it also follows the finger vertically.")]
     [Range(0f, 1f)]
     [SerializeField] float verticalFollow = 0.25f;
@@ -90,14 +91,14 @@ public class CardMovement : GestureReceiver
 
     public void ChooseSide(CardChoice choice)
     {
-        if (isActiveAndEnabled && (state == State.Idle || state == State.Returning))
+        if (isActiveAndEnabled && (state == State.Idle || state == State.Returning) && canDrag)
             Commit(choice);
     }
 
     #region Gestures
     protected override void OnDragStart(Vector2 screenPos)
     {
-        if (state == State.Leaving) return;
+        if (state == State.Leaving || !canDrag) return;
 
         state = State.Dragging;
         returnVelocity = Vector3.zero;
@@ -107,7 +108,7 @@ public class CardMovement : GestureReceiver
 
     protected override void OnDrag(Vector2 screenPos, Vector2 deltaPx)
     {
-        if (state != State.Dragging) return;
+        if (state != State.Dragging || !canDrag) return;
 
         Vector2 target = ToWorld(screenPos) + grabOffset;
 
@@ -120,7 +121,7 @@ public class CardMovement : GestureReceiver
 
     protected override void OnDragEnd(Vector2 screenPos)
     {
-        if (state != State.Dragging) return;
+        if (state != State.Dragging || !canDrag) return;
 
         float dx = transform.position.x - homePosition.x;
 
@@ -132,7 +133,7 @@ public class CardMovement : GestureReceiver
 
     protected override void OnSwipe(Vector2 startScreenPos, Vector2 direction)
     {
-        if (!swipeCommits || state != State.Returning) return;
+        if (!swipeCommits || state != State.Returning || !canDrag) return;
         if (Mathf.Abs(direction.x) < 0.5f) return;
 
         Commit(direction.x > 0f ? CardChoice.Right : CardChoice.Left);
@@ -218,4 +219,9 @@ public class CardMovement : GestureReceiver
 
     void ReportProgress() => OnDragProgress?.Invoke(Progress);
     #endregion
+
+    public void SetCanDrag(bool enabled)
+    {
+        canDrag = enabled;
+    }
 }

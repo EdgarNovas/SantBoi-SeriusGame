@@ -22,14 +22,21 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         "Proactivitat", "Comunicació", "Participació", "Reconeixement", "Empatia", "Cura"
     };
 
+    [Header("Cards")]
     [SerializeField] private DialoguesAssetMenu[] stories;
     [SerializeField] private CardData[] everydayCards;
     [SerializeField, Min(1)] private int cardsPerShift = 15;
     [SerializeField, Min(1)] private int cardsBetweenFollowUps = 2;
     [SerializeField] private Card card;
+    [SerializeField] private float cardUnactiveTimer = 5.0f;
+    private float timer;
+
+    [Header("Values")]
     [SerializeField] private ValueTracker tracker;
     [SerializeField] private RectTransform[] valueBars;
     [SerializeField] private Text[] valueArrows;
+
+    [Header("Helps")]
     [SerializeField] private Text counter;
     [SerializeField] private Text warning;
     [SerializeField] private Text preview;
@@ -39,6 +46,8 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     [SerializeField] private GameObject shiftEnd;
     [SerializeField] private Text shiftResult;
     [SerializeField] private Text reflection;
+
+    [SerializeField] private Image timerCircle;
 
     private readonly List<FollowUp> followUps = new List<FollowUp>();
     private readonly int[] lowSince = new int[ValueNames.Length];
@@ -69,6 +78,24 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     }
 
     private void Start() => StartShift();
+
+    private void Update()
+    {
+        if(timer > 0f)
+        {
+            timer -= Time.deltaTime;
+            float progress = (timer / cardUnactiveTimer);
+            Mathf.Clamp(progress, 0f, 1f);
+            Debug.Log($"Timer progress: {progress}");
+
+            timerCircle.fillAmount = progress;
+
+            if (timer <= 0f)
+            {
+                card.EnableCard(true);
+            }
+        }
+    }
 
     public void StartShift()
     {
@@ -126,6 +153,9 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         choices.SetActive(true);
         waitingForChoice = true;
         card.ShowNext(data);
+
+        timer = cardUnactiveTimer;
+        card.EnableCard(false);
     }
 
     private void OnChoiceMade(Card chosenCard, CardChoice choice)

@@ -56,6 +56,11 @@ public class Card : MonoBehaviour
         Movement.ResetToHome();
     }
 
+    public void EnableCard(bool enable)
+    {
+        Movement.SetCanDrag(enable);
+    }
+
     void HandleChoice(CardMovement cd, CardChoice choice) => OnChoiceMade?.Invoke(this, choice);
     void HandleExited(CardMovement cd) => OnExited?.Invoke(this);
 }
