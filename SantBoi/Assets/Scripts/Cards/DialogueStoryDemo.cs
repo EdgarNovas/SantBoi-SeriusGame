@@ -44,6 +44,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     [SerializeField] private Text rightLabel;
     [SerializeField] private GameObject choices;
     [SerializeField] private GameObject shiftEnd;
+    [SerializeField] private Text shiftTitle;
     [SerializeField] private Text shiftResult;
     [SerializeField] private Text reflection;
 
@@ -51,13 +52,24 @@ public sealed class DialogueStoryDemo : MonoBehaviour
 
     private readonly List<FollowUp> followUps = new List<FollowUp>();
     private readonly int[] lowSince = new int[ValueNames.Length];
+    private readonly int[] shiftValueChanges = new int[ValueNames.Length];
+    private readonly int[] previousShiftValueChanges = new int[ValueNames.Length];
+    private readonly Dictionary<string, int> priorityCounts = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
+    private GameObject infographicVisual;
     private DialogoNode currentNode;
     private int storyIndex;
     private int everydayIndex;
     private int completed;
+    private int storiesStarted;
+    private int storiesContinued;
     private bool waitingForChoice;
     private bool dealAfterExit;
     private bool criticalEnd;
+    private bool previousShiftAvailable;
+    private bool storyStartCard;
+    private bool followUpCard;
+    private bool showingDebrief;
+    private CardData hardestCard;
     private string lastReflection;
 
     private void OnEnable()
@@ -70,45 +82,40 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private void OnDisable()
     {
         if (card == null) return;
-
         card.OnChoiceMade -= OnChoiceMade;
         card.OnExited -= OnCardExited;
-        if (card.Movement != null)
-            card.Movement.OnDragProgress -= PreviewChoice;
+        if (card.Movement != null) card.Movement.OnDragProgress -= PreviewChoice;
     }
 
     private void Start() => StartShift();
 
     private void Update()
     {
-        if(timer > 0f)
-        {
-            timer -= Time.deltaTime;
-            float progress = (timer / cardUnactiveTimer);
-            Mathf.Clamp(progress, 0f, 1f);
-            Debug.Log($"Timer progress: {progress}");
-
-            timerCircle.fillAmount = progress;
-
-            if (timer <= 0f)
-            {
-                card.EnableCard(true);
-            }
-        }
+        if (timer <= 0f) return;
+        timer -= Time.deltaTime;
+        float progress = Mathf.Clamp01(timer / cardUnactiveTimer);
+        timerCircle.fillAmount = progress;
+        if (timer <= 0f) card.EnableCard(true);
     }
 
     public void StartShift()
     {
         followUps.Clear();
-        storyIndex = everydayIndex = completed = 0;
+        storyIndex = everydayIndex = completed = storiesStarted = storiesContinued = 0;
         criticalEnd = dealAfterExit = false;
         lastReflection = string.Empty;
-        for (int index = 0; index < lowSince.Length; index++)
-            lowSince[index] = -1;
+        hardestCard = null;
+        priorityCounts.Clear();
+        if (infographicVisual != null) Destroy(infographicVisual);
+        infographicVisual = null;
+        shiftResult.gameObject.SetActive(true);
+        for (int index = 0; index < lowSince.Length; index++) lowSince[index] = -1;
+        for (int index = 0; index < shiftValueChanges.Length; index++) shiftValueChanges[index] = 0;
         warning.text = string.Empty;
         tracker.ResetAll();
         RefreshValues();
         shiftEnd.SetActive(false);
+        reflection.gameObject.SetActive(false);
         DealNext();
     }
 
@@ -127,6 +134,8 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         int ready = completed >= 5
             ? followUps.FindIndex(followUp => followUp.EligibleAfter <= completed)
             : -1;
+        followUpCard = ready >= 0;
+        storyStartCard = false;
         if (ready >= 0)
         {
             currentNode = followUps[ready].Node;
@@ -135,17 +144,19 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         else if (storyIndex < stories.Length)
         {
             currentNode = stories[storyIndex++].GetRootNode();
+            storyStartCard = currentNode != null;
         }
 
         CardData data = currentNode != null ? currentNode.FollowingCard : null;
-        if (data == null && everydayIndex < everydayCards.Length)
-            data = everydayCards[everydayIndex++];
-
+        bool storyCardAvailable = data != null;
+        if (data == null && everydayIndex < everydayCards.Length) data = everydayCards[everydayIndex++];
         if (data == null)
         {
             EndShift();
             return;
         }
+        storyStartCard &= storyCardAvailable;
+        followUpCard &= storyCardAvailable;
 
         counter.text = $"{completed + 1} / {cardsPerShift}";
         leftLabel.text = $"←  {data.GetDecision(CardChoice.Left).Text}";
@@ -153,7 +164,6 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         choices.SetActive(true);
         waitingForChoice = true;
         card.ShowNext(data);
-
         timer = cardUnactiveTimer;
         card.EnableCard(false);
     }
@@ -161,21 +171,37 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private void OnChoiceMade(Card chosenCard, CardChoice choice)
     {
         if (!waitingForChoice) return;
-
         waitingForChoice = false;
         choices.SetActive(false);
         PreviewChoice(0f);
-        tracker.Apply(chosenCard.Data.GetDecision(choice).Effects);
+
+        CardData chosenData = chosenCard.Data;
+        CardDecision decision = chosenData.GetDecision(choice);
+        tracker.Apply(decision.Effects);
+        foreach (ValueEffect effect in decision.Effects)
+            shiftValueChanges[(int)effect.Value] += effect.Amount;
+        string priority = choice == CardChoice.Left
+            ? chosenData.LeftPriorityLabel
+            : chosenData.RightPriorityLabel;
+        if (chosenData.Axis != DecisionAxis.None && !string.IsNullOrWhiteSpace(priority))
+        {
+            string normalizedPriority = priority.Trim();
+            priorityCounts.TryGetValue(normalizedPriority, out int count);
+            priorityCounts[normalizedPriority] = count + 1;
+        }
+
+        if (storyStartCard) storiesStarted++;
+        if (followUpCard) storiesContinued++;
+        if (hardestCard == null || chosenData.Difficulty > hardestCard.Difficulty) hardestCard = chosenData;
         completed++;
         RefreshValues();
         UpdateWarning();
 
         if (currentNode != null)
         {
-            lastReflection = chosenCard.Data.Debrief;
+            lastReflection = chosenData.Debrief;
             DialogoNode destination = currentNode.GetCardDestination(choice);
-            if (destination != null)
-                followUps.Add(new FollowUp(destination, completed + cardsBetweenFollowUps));
+            if (destination != null) followUps.Add(new FollowUp(destination, completed + cardsBetweenFollowUps));
         }
     }
 
@@ -184,15 +210,13 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private void LateUpdate()
     {
         if (!dealAfterExit) return;
-
         dealAfterExit = false;
         DealNext();
     }
 
     private void PreviewChoice(float progress)
     {
-        foreach (Text arrow in valueArrows)
-            arrow.text = string.Empty;
+        foreach (Text arrow in valueArrows) arrow.text = string.Empty;
         preview.text = string.Empty;
         if (!waitingForChoice || Mathf.Abs(progress) < 0.08f) return;
 
@@ -227,7 +251,6 @@ public sealed class DialogueStoryDemo : MonoBehaviour
                 lowSince[index] = -1;
                 continue;
             }
-
             if (lowSince[index] < 0) lowSince[index] = completed;
             int remaining = 2 - (completed - lowSince[index]);
             if (remaining == 0) criticalEnd = true;
@@ -244,10 +267,176 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         card.gameObject.SetActive(false);
         choices.SetActive(false);
         warning.text = string.Empty;
-        shiftResult.text = criticalEnd
-            ? $"La jornada se cierra tras {completed} decisiones. Un valor necesita recuperarse."
-            : $"Has tomado {completed} decisiones durante la jornada.";
-        reflection.text = lastReflection;
+        if (shiftTitle != null)
+        {
+            shiftTitle.text = "Infografía de la jornada";
+            shiftTitle.resizeTextForBestFit = true;
+            shiftTitle.resizeTextMinSize = 22;
+            shiftTitle.resizeTextMaxSize = 28;
+        }
+        shiftResult.gameObject.SetActive(false);
+        BuildInfographicVisual();
+        reflection.gameObject.SetActive(false);
+        SetActionButton("Ver el debrief", ShowDebrief);
         shiftEnd.SetActive(true);
+    }
+
+    private void BuildInfographicVisual()
+    {
+        if (infographicVisual != null) Destroy(infographicVisual);
+        infographicVisual = new GameObject("Infografía", typeof(RectTransform));
+        RectTransform root = infographicVisual.GetComponent<RectTransform>();
+        root.SetParent(shiftEnd.transform, false);
+        SetTopLeftRect(root, 30f, 70f, 396f, 280f);
+
+        CreateInfoText(root.transform, $"<b>{completed}</b> dilemas resueltos · <b>{storiesStarted}</b> historias empezadas · <b>{storiesContinued}</b> continuadas", 0f, 0f, 396f, 28f, 13, TextAnchor.MiddleLeft);
+        CreateInfoText(root.transform, "Qué ha reforzado y qué ha descuidado", 0f, 30f, 396f, 16f, 13, TextAnchor.MiddleLeft, FontStyle.Bold);
+
+        int maxMagnitude = 1;
+        foreach (int amount in shiftValueChanges) maxMagnitude = Mathf.Max(maxMagnitude, Mathf.Abs(amount));
+        for (int index = 0; index < shiftValueChanges.Length; index++)
+            CreateValueBarRow(root.transform, index, 48f + index * 15f, maxMagnitude);
+
+        CreateInfoText(root.transform, "Tipo de decisiones", 0f, 140f, 396f, 15f, 13, TextAnchor.MiddleLeft, FontStyle.Bold);
+        CreateAxisBarRow(root.transform, 157f, "Persona", CountPriority("Persona"), "Procedimiento", CountPriority("Procedimiento"));
+        CreateAxisBarRow(root.transform, 191f, "Equipo", CountPriority("Equipo"), "Ciudadanía", CountPriority("Ciudadanía"));
+        CreateInfoText(root.transform, "Respecto a la jornada anterior", 0f, 225f, 396f, 15f, 13, TextAnchor.MiddleLeft, FontStyle.Bold);
+        CreateInfoText(root.transform, BuildComparisonText(), 0f, 241f, 396f, 37f, 12, TextAnchor.UpperLeft);
+    }
+
+    private void CreateValueBarRow(Transform parent, int index, float y, int maxMagnitude)
+    {
+        const float trackX = 121f;
+        const float trackWidth = 184f;
+        const float centerX = trackX + trackWidth * 0.5f;
+        const float halfWidth = trackWidth * 0.5f - 3f;
+        int amount = shiftValueChanges[index];
+        CreateInfoText(parent, ValueNames[index], 0f, y, 116f, 15f, 12, TextAnchor.MiddleLeft);
+        CreateInfoImage(parent, trackX, y + 4f, trackWidth, 8f, new Color32(223, 225, 228, 255));
+        CreateInfoImage(parent, centerX - 1f, y + 2f, 2f, 12f, new Color32(65, 69, 75, 255));
+        if (amount != 0)
+        {
+            float width = halfWidth * Mathf.Abs(amount) / maxMagnitude;
+            float x = amount > 0 ? centerX : centerX - width;
+            Color32 color = amount > 0 ? new Color32(67, 139, 250, 255) : new Color32(143, 145, 149, 255);
+            CreateInfoImage(parent, x, y + 4f, width, 8f, color);
+        }
+        CreateInfoText(parent, amount > 0 ? "+" + amount : amount.ToString(), 312f, y, 76f, 15f, 12, TextAnchor.MiddleLeft, FontStyle.Bold);
+    }
+
+    private void CreateAxisBarRow(Transform parent, float y, string leftName, int leftCount, string rightName, int rightCount)
+    {
+        CreateInfoText(parent, $"{leftName} · {leftCount}", 0f, y, 190f, 14f, 11, TextAnchor.MiddleLeft);
+        CreateInfoText(parent, $"{rightName} · {rightCount}", 206f, y, 190f, 14f, 11, TextAnchor.MiddleRight);
+        float leftWidth = leftCount + rightCount > 0 ? 396f * leftCount / (leftCount + rightCount) : 0f;
+        CreateInfoImage(parent, 0f, y + 16f, 396f, 8f, new Color32(143, 145, 149, 255));
+        if (leftWidth > 0f)
+            CreateInfoImage(parent, 0f, y + 16f, leftWidth, 8f, new Color32(67, 139, 250, 255));
+    }
+
+    private int CountPriority(string label)
+    {
+        return priorityCounts.TryGetValue(label, out int count) ? count : 0;
+    }
+
+    private string BuildComparisonText()
+    {
+        if (!previousShiftAvailable) return "Primera jornada: aún no hay comparación.";
+        List<string> changes = new List<string>();
+        for (int index = 0; index < shiftValueChanges.Length; index++)
+        {
+            int difference = shiftValueChanges[index] - previousShiftValueChanges[index];
+            if (difference != 0) changes.Add($"{ValueNames[index]} {(difference > 0 ? "sube" : "baja")}");
+        }
+        return changes.Count == 0 ? "Los valores se mantienen." : string.Join(" · ", changes);
+    }
+
+    private Text CreateInfoText(Transform parent, string value, float x, float y, float width, float height, int fontSize, TextAnchor alignment, FontStyle style = FontStyle.Normal)
+    {
+        GameObject item = new GameObject("Texto de infografía", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        item.transform.SetParent(parent, false);
+        SetTopLeftRect(item.GetComponent<RectTransform>(), x, y, width, height);
+        Text label = item.GetComponent<Text>();
+        label.font = shiftResult.font;
+        label.text = value;
+        label.fontSize = fontSize;
+        label.fontStyle = style;
+        label.alignment = alignment;
+        label.color = new Color32(37, 49, 54, 255);
+        label.supportRichText = true;
+        label.horizontalOverflow = HorizontalWrapMode.Wrap;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.raycastTarget = false;
+        return label;
+    }
+
+    private void CreateInfoImage(Transform parent, float x, float y, float width, float height, Color color)
+    {
+        GameObject item = new GameObject("Barra de infografía", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        item.transform.SetParent(parent, false);
+        SetTopLeftRect(item.GetComponent<RectTransform>(), x, y, width, height);
+        Image image = item.GetComponent<Image>();
+        image.color = color;
+        image.raycastTarget = false;
+    }
+
+    private static void SetTopLeftRect(RectTransform rect, float x, float y, float width, float height)
+    {
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = new Vector2(x, -y);
+        rect.sizeDelta = new Vector2(width, height);
+    }
+
+    private void ShowDebrief()
+    {
+        if (!showingDebrief)
+        {
+            showingDebrief = true;
+            if (shiftTitle != null) shiftTitle.text = "Debrief con Cubètic";
+            if (infographicVisual != null) infographicVisual.SetActive(false);
+            shiftResult.gameObject.SetActive(true);
+            shiftResult.supportRichText = true;
+            shiftResult.text = "<b>DEBRIEF · Cubètic</b>\n\n" +
+                (hardestCard != null && !string.IsNullOrEmpty(hardestCard.Debrief)
+                    ? hardestCard.Debrief
+                    : lastReflection);
+            shiftResult.rectTransform.anchoredPosition = new Vector2(30f, -70f);
+            shiftResult.rectTransform.sizeDelta = new Vector2(396f, 145f);
+            reflection.text = "¿Qué ha priorizado el Ajuntament?\n¿A quién ha afectado esta decisión?\n¿Qué pasaría si el Ajuntament hiciera esto siempre?";
+            reflection.alignment = TextAnchor.UpperLeft;
+            reflection.fontSize = 17;
+            reflection.resizeTextForBestFit = true;
+            reflection.resizeTextMinSize = 14;
+            reflection.resizeTextMaxSize = 17;
+            reflection.rectTransform.anchoredPosition = new Vector2(30f, -220f);
+            reflection.rectTransform.sizeDelta = new Vector2(396f, 90f);
+            reflection.gameObject.SetActive(true);
+            SetActionButton("Nueva jornada", StartNextShift);
+            return;
+        }
+        StartNextShift();
+    }
+
+    private void StartNextShift()
+    {
+        for (int index = 0; index < shiftValueChanges.Length; index++)
+            previousShiftValueChanges[index] = shiftValueChanges[index];
+        previousShiftAvailable = true;
+        showingDebrief = false;
+        StartShift();
+    }
+
+    private void SetActionButton(string label, UnityEngine.Events.UnityAction action)
+    {
+        Button actionButton = shiftEnd.GetComponentInChildren<Button>(true);
+        if (actionButton == null) return;
+        actionButton.onClick.RemoveAllListeners();
+        actionButton.onClick.AddListener(action);
+        Text buttonLabel = actionButton.GetComponentInChildren<Text>(true);
+        if (buttonLabel != null) buttonLabel.text = label;
+        RectTransform buttonRect = actionButton.GetComponent<RectTransform>();
+        buttonRect.anchoredPosition = new Vector2(30f, -360f);
     }
 }

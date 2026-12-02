@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 1
   debrief: "Ayudar a una compa\xF1era frente a cuidarte t\xFA. Tercera v\xEDa: aceptar
     esta vez y preguntarle si pasa algo."
+  decisionAxis: 0
+  leftPriorityLabel: 
+  rightPriorityLabel: 
   left:
     text: Te lo cambio.
     effects:

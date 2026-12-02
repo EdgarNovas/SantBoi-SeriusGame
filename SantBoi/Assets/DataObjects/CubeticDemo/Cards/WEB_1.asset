@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 1
   debrief: "Resolver un caso frente a resolver la causa. Tercera v\xEDa: ayudarle
     y anotar cada consulta repetida para llevar datos a Laia."
+  decisionAxis: 2
+  leftPriorityLabel: "Ciudadan\xEDa"
+  rightPriorityLabel: Equipo
   left:
     text: Le ayudo y aviso a Laia para que cambien la web.
     effects:

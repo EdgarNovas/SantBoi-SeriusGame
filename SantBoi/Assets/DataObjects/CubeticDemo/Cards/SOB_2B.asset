@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 2
   debrief: "Taparle proteg\xEDa a Marc hoy, pero no resolv\xEDa nada. Tercera v\xEDa:
     hablar con \xE9l y repartir la carga con el resto del equipo."
+  decisionAxis: 1
+  leftPriorityLabel: Persona
+  rightPriorityLabel: Procedimiento
   left:
     text: "Ahora s\xED, hablo con \xE9l."
     effects:

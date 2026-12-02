@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 2
   debrief: "Un favor peque\xF1o se convierte en costumbre cuando otros lo ven. Tercera
     v\xEDa: reconocer el error y pedir un criterio claro para las urgencias de fiestas."
+  decisionAxis: 1
+  leftPriorityLabel: Procedimiento
+  rightPriorityLabel: Persona
   left:
     text: Fue un error. A partir de ahora, todo por orden.
     effects:

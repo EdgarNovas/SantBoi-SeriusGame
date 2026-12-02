@@ -22,6 +22,9 @@ MonoBehaviour:
   debrief: "Lealtad a un compa\xF1ero frente a que la organizaci\xF3n sepa lo que
     pasa. Tercera v\xEDa: darle un plazo para hablar \xE9l con Rosa y ofrecerte a
     acompa\xF1arle."
+  decisionAxis: 1
+  leftPriorityLabel: Persona
+  rightPriorityLabel: Procedimiento
   left:
     text: Respeto lo que me pide y le ayudo yo.
     effects:

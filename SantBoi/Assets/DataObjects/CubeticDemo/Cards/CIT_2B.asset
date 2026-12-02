@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 2
   debrief: "Lo r\xE1pido de la primera vez se paga en la segunda. Tercera v\xEDa:
     pedir que la cita le llegue tambi\xE9n por llamada."
+  decisionAxis: 1
+  leftPriorityLabel: Persona
+  rightPriorityLabel: Procedimiento
   left:
     text: "Esta vez te ense\xF1o, aunque tarde m\xE1s."
     effects:
