@@ -68,6 +68,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private readonly Dictionary<string, int> priorityCounts = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> journeyPriorityCounts = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
     private readonly int[] journeyValueChanges = new int[ValueNames.Length];
+    private readonly int[] pathInitialValues = new int[ValueNames.Length];
     private readonly List<string> journeyShiftSummaries = new List<string>();
     private readonly HashSet<string> journeyStoryNames = new HashSet<string>();
     private GameObject infographicVisual;
@@ -105,6 +106,8 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private string currentStoryName;
     private string voluntaryCommitment = string.Empty;
     private string lastReflection;
+
+    private GameObject finalPanel;
 
     private void OnEnable()
     {
@@ -212,15 +215,18 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         for (int index = 0; index < shiftValueChanges.Length; index++) shiftValueChanges[index] = 0;
         warning.text = string.Empty;
 
+        // Cada jornada es un ejercicio independiente; el recorrido conserva sus
+        // sumas en journeyValueChanges, pero las barras vuelven al valor base.
+        tracker.ResetAll();
         if (!journeyStarted)
         {
-            tracker.ResetAll();
             journeyStarted = true;
             completedShifts = 0;
             journeyPriorityCounts.Clear();
             journeyShiftSummaries.Clear();
             journeyStoryNames.Clear();
             for (int index = 0; index < journeyValueChanges.Length; index++) journeyValueChanges[index] = 0;
+            for (int index = 0; index < pathInitialValues.Length; index++) pathInitialValues[index] = tracker.Get((Values)index);
             pathInitialState = GetOutcomeState(GetAverageValue(), AreAllValuesNeglected());
         }
         shiftStartNeglected = AreAllValuesNeglected();
@@ -519,6 +525,31 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         return (float)total / ValueNames.Length;
     }
 
+    private int GetJourneyFinalValue(Values value)
+    {
+        int index = (int)value;
+        return Mathf.Clamp(pathInitialValues[index] + journeyValueChanges[index], 0, 100);
+    }
+
+    private float GetJourneyFinalAverage()
+    {
+        int total = 0;
+        for (int index = 0; index < ValueNames.Length; index++) total += GetJourneyFinalValue((Values)index);
+        return (float)total / ValueNames.Length;
+    }
+
+    private bool AreJourneyFinalValuesNeglected()
+    {
+        for (int index = 0; index < ValueNames.Length; index++)
+            if (GetJourneyFinalValue((Values)index) > 5) return false;
+        return true;
+    }
+
+    private int GetJourneyFinalOutcomeState()
+    {
+        return GetOutcomeState(GetJourneyFinalAverage(), AreJourneyFinalValuesNeglected());
+    }
+
     private bool AreAllValuesNeglected()
     {
         for (int index = 0; index < ValueNames.Length; index++)
@@ -554,8 +585,19 @@ public sealed class DialogueStoryDemo : MonoBehaviour
 
     private string BuildInstitutionSummary()
     {
-        float citizens = (tracker.Get(Values.PARTICIPATION) + tracker.Get(Values.EMPATHY) + tracker.Get(Values.CARE)) / 3f;
-        float team = (tracker.Get(Values.PROACTIVITY) + tracker.Get(Values.COMMUNICATION) + tracker.Get(Values.RECOGNITION)) / 3f;
+        return BuildInstitutionSummary(false);
+    }
+
+    private string BuildInstitutionSummary(bool journeyFinal)
+    {
+        int participation = journeyFinal ? GetJourneyFinalValue(Values.PARTICIPATION) : tracker.Get(Values.PARTICIPATION);
+        int empathy = journeyFinal ? GetJourneyFinalValue(Values.EMPATHY) : tracker.Get(Values.EMPATHY);
+        int care = journeyFinal ? GetJourneyFinalValue(Values.CARE) : tracker.Get(Values.CARE);
+        int proactivity = journeyFinal ? GetJourneyFinalValue(Values.PROACTIVITY) : tracker.Get(Values.PROACTIVITY);
+        int communication = journeyFinal ? GetJourneyFinalValue(Values.COMMUNICATION) : tracker.Get(Values.COMMUNICATION);
+        int recognition = journeyFinal ? GetJourneyFinalValue(Values.RECOGNITION) : tracker.Get(Values.RECOGNITION);
+        float citizens = (participation + empathy + care) / 3f;
+        float team = (proactivity + communication + recognition) / 3f;
         if (citizens >= 70f && team <= 40f)
             return "Hoy el Ajuntament ha cuidado mucho a la ciudadanía, pero se ha olvidado de su propio equipo.";
         if (team >= 70f && citizens <= 40f)
@@ -616,12 +658,17 @@ public sealed class DialogueStoryDemo : MonoBehaviour
 
     private void CreateAxisBarRow(Transform parent, float y, string leftName, int leftCount, string rightName, int rightCount)
     {
-        CreateInfoText(parent, $"{leftName} · {leftCount}", 0f, y, 190f, 14f, 11, TextAnchor.MiddleLeft);
-        CreateInfoText(parent, $"{rightName} · {rightCount}", 206f, y, 190f, 14f, 11, TextAnchor.MiddleRight);
+        CreateAxisBarRow(parent, y, leftName, leftCount, rightName, rightCount, 11);
+    }
+
+    private void CreateAxisBarRow(Transform parent, float y, string leftName, int leftCount, string rightName, int rightCount, int fontSize)
+    {
+        CreateInfoText(parent, $"{leftName} · {leftCount}", 0f, y, 190f, 18f, fontSize, TextAnchor.MiddleLeft);
+        CreateInfoText(parent, $"{rightName} · {rightCount}", 206f, y, 190f, 18f, fontSize, TextAnchor.MiddleRight);
         float leftWidth = leftCount + rightCount > 0 ? 396f * leftCount / (leftCount + rightCount) : 0f;
-        CreateInfoImage(parent, 0f, y + 16f, 396f, 8f, new Color32(143, 145, 149, 255));
+        CreateInfoImage(parent, 0f, y + 20f, 396f, 10f, new Color32(143, 145, 149, 255));
         if (leftWidth > 0f)
-            CreateInfoImage(parent, 0f, y + 16f, leftWidth, 8f, new Color32(67, 139, 250, 255));
+            CreateInfoImage(parent, 0f, y + 20f, leftWidth, 10f, new Color32(67, 139, 250, 255));
     }
 
     private int CountPriority(string label)
@@ -767,6 +814,8 @@ public sealed class DialogueStoryDemo : MonoBehaviour
 
     private void FinishDailyDebrief()
     {
+        tracker.ResetAll();
+        RefreshValues();
         if (completedShifts >= journeysPerPath)
         {
             ShowFinalGameScreen();
@@ -785,14 +834,27 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         if (outcomeVisual != null)
         {
             outcomeVisual.SetActive(true);
-            if (outcomeStateLabel != null)
-                outcomeStateLabel.text = (isHome ? "Estado actual · " : "Así queda · ") + GetOutcomeStateName(GetOutcomeState(GetAverageValue(), AreAllValuesNeglected()));
-            if (outcomeSummaryLabel != null) outcomeSummaryLabel.text = BuildInstitutionSummary();
+            if (isHome)
+            {
+                int finalState = GetJourneyFinalOutcomeState();
+                Image townHallImage = outcomeVisual.GetComponentInChildren<Image>(true);
+                if (townHallImage != null) townHallImage.color = GetOutcomeTint(finalState);
+                if (outcomeStateLabel != null) outcomeStateLabel.text = "Estado final · " + GetOutcomeStateName(finalState);
+                if (outcomeSummaryLabel != null) outcomeSummaryLabel.text = BuildInstitutionSummary(true);
+            }
         }
         shiftResult.gameObject.SetActive(false);
         reflection.gameObject.SetActive(false);
         if (isHome)
-            SetActionButton("Nueva partida", StartNewJourney, -450f);
+        {
+            SetActionButton("Nueva partida", () =>
+            {
+                shiftEnd.SetActive(false);
+                StartNewJourney();
+            }, -450f);
+            
+            if(finalPanel != null) Destroy(finalPanel);
+        }
         else
             SetActionButton($"Empezar jornada {completedShifts + 1} de {journeysPerPath}", StartNextShift, -450f);
         shiftEnd.SetActive(true);
@@ -810,14 +872,14 @@ public sealed class DialogueStoryDemo : MonoBehaviour
 
     private void ShowFinalGameScreen()
     {
-        ConfigureEndPanel(650f, -165f);
+        ConfigureEndPanel(840f, -60f);
         SetTitle("Final del camí");
         if (outcomeVisual != null) outcomeVisual.SetActive(false);
         if (infographicVisual != null) infographicVisual.SetActive(false);
         shiftResult.gameObject.SetActive(false);
         reflection.gameObject.SetActive(false);
         BuildJourneyFinalVisual();
-        SetActionButton("Volver a Sant Boi", () => ShowSantBoiView(true), -575f);
+        SetActionButton("Volver a Sant Boi", () => ShowSantBoiView(true), -760f);
         shiftEnd.SetActive(true);
     }
 
@@ -825,20 +887,23 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     {
         if (journeyFinalVisual != null) Destroy(journeyFinalVisual);
         journeyFinalVisual = new GameObject("Resumen final del camí", typeof(RectTransform));
+        RectTransform viewport = CreateScrollViewport(shiftEnd.transform, 30f, 54f, 396f, 680f);
         RectTransform root = journeyFinalVisual.GetComponent<RectTransform>();
-        root.SetParent(shiftEnd.transform, false);
-        SetTopLeftRect(root, 30f, 54f, 396f, 510f);
+        root.SetParent(viewport, false);
+        SetTopLeftRect(root, 0f, 0f, 396f, 700f);
+        ScrollRect finalScroll = viewport.GetComponent<ScrollRect>();
+        finalScroll.content = root;
 
-        CreateInfoText(root.transform, "El Ajuntament al final del camí", 0f, 0f, 396f, 22f, 15, TextAnchor.MiddleLeft, FontStyle.Bold);
-        CreateJourneyStateImage(root.transform, 0f, 28f, pathInitialState, "Inicio · autodiagnóstico");
-        CreateJourneyStateImage(root.transform, 204f, 28f, GetOutcomeState(GetAverageValue(), AreAllValuesNeglected()), $"Final · jornada {completedShifts}");
+        CreateInfoText(root.transform, "El Ajuntament al final del camí", 0f, 0f, 396f, 27f, 18, TextAnchor.MiddleLeft, FontStyle.Bold);
+        CreateJourneyStateImage(root.transform, 0f, 34f, pathInitialState, "Inicio · autodiagnóstico", 13);
+        CreateJourneyStateImage(root.transform, 204f, 34f, GetJourneyFinalOutcomeState(), $"Final · jornada {completedShifts}", 13);
 
-        CreateInfoText(root.transform, "Infografía del recorrido", 0f, 190f, 396f, 20f, 15, TextAnchor.MiddleLeft, FontStyle.Bold);
+        CreateInfoText(root.transform, "Infografía del recorrido", 0f, 208f, 396f, 26f, 18, TextAnchor.MiddleLeft, FontStyle.Bold);
         string shiftText = journeyShiftSummaries.Count == 0 ? "Sin jornadas registradas." : string.Join("\n", journeyShiftSummaries);
-        CreateInfoText(root.transform, shiftText, 0f, 214f, 396f, 51f, 10, TextAnchor.UpperLeft);
+        CreateInfoText(root.transform, shiftText, 0f, 238f, 396f, 108f, 14, TextAnchor.UpperLeft);
         List<string> stories = new List<string>(journeyStoryNames);
         stories.Sort(System.StringComparer.OrdinalIgnoreCase);
-        CreateInfoText(root.transform, "Historias: " + (stories.Count == 0 ? "ninguna" : string.Join(" · ", stories)), 0f, 266f, 396f, 31f, 10, TextAnchor.UpperLeft);
+        CreateInfoText(root.transform, "Historias: " + (stories.Count == 0 ? "ninguna" : string.Join(" · ", stories)), 0f, 349f, 396f, 36f, 14, TextAnchor.UpperLeft);
 
         int strongest = 0;
         int weakest = 0;
@@ -847,17 +912,39 @@ public sealed class DialogueStoryDemo : MonoBehaviour
             if (journeyValueChanges[i] > journeyValueChanges[strongest]) strongest = i;
             if (journeyValueChanges[i] < journeyValueChanges[weakest]) weakest = i;
         }
-        CreateInfoText(root.transform, $"Más reforzado: {ValueNames[strongest]} ({journeyValueChanges[strongest]:+0;-#}) · Más descuidado: {ValueNames[weakest]} ({journeyValueChanges[weakest]:+0;-#})", 0f, 298f, 396f, 30f, 10, TextAnchor.MiddleLeft);
-        CreateAxisBarRow(root.transform, 331f, "Persona", CountJourneyPriority("Persona"), "Procedimiento", CountJourneyPriority("Procedimiento"));
-        CreateAxisBarRow(root.transform, 365f, "Equipo", CountJourneyPriority("Equipo"), "Ciudadanía", CountJourneyPriority("Ciudadanía"));
+        CreateInfoText(root.transform, $"Más reforzado: {ValueNames[strongest]} ({journeyValueChanges[strongest]:+0;-#})\nMás descuidado: {ValueNames[weakest]} ({journeyValueChanges[weakest]:+0;-#})", 0f, 389f, 396f, 43f, 14, TextAnchor.MiddleLeft);
+        CreateAxisBarRow(root.transform, 439f, "Persona", CountJourneyPriority("Persona"), "Procedimiento", CountJourneyPriority("Procedimiento"), 14);
+        CreateAxisBarRow(root.transform, 479f, "Equipo", CountJourneyPriority("Equipo"), "Ciudadanía", CountJourneyPriority("Ciudadanía"), 14);
 
-        int level = Mathf.Clamp(Mathf.CeilToInt(GetAverageValue() / 20f), 1, 5);
-        CreateInfoText(root.transform, $"Nivel Influètic/a · {level}/5", 0f, 397f, 396f, 24f, 15, TextAnchor.MiddleLeft, FontStyle.Bold);
-        CreateInfoText(root.transform, "¿Qué compromiso quieres llevarte? (voluntario y privado)", 0f, 423f, 396f, 26f, 11, TextAnchor.MiddleLeft);
-        CreateCommitmentInput(root.transform, 0f, 452f, 396f, 52f);
+        int level = Mathf.Clamp(Mathf.CeilToInt(GetJourneyFinalAverage() / 20f), 1, 5);
+        CreateInfoText(root.transform, $"Nivel Influètic/a · {level}/5", 0f, 527f, 396f, 30f, 18, TextAnchor.MiddleLeft, FontStyle.Bold);
+        CreateInfoText(root.transform, "¿Qué compromiso quieres llevarte? (voluntario y privado)", 0f, 565f, 396f, 44f, 14, TextAnchor.MiddleLeft);
+        CreateCommitmentInput(root.transform, 0f, 615f, 396f, 84f);
+        Canvas.ForceUpdateCanvases();
+        if (finalScroll.viewport != null && finalScroll.content != null)
+            finalScroll.verticalNormalizedPosition = 1f;
     }
 
-    private void CreateJourneyStateImage(Transform parent, float x, float y, int state, string caption)
+    private RectTransform CreateScrollViewport(Transform parent, float x, float y, float width, float height)
+    {
+        GameObject viewportObject = new GameObject("Desplazamiento del resumen", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+        finalPanel = viewportObject;
+        viewportObject.transform.SetParent(parent, false);
+        RectTransform viewport = viewportObject.GetComponent<RectTransform>();
+        SetTopLeftRect(viewport, x, y, width, height);
+        Image hitArea = viewportObject.GetComponent<Image>();
+        hitArea.color = new Color(1f, 1f, 1f, 0f);
+        hitArea.raycastTarget = true;
+        ScrollRect scroll = viewportObject.GetComponent<ScrollRect>();
+        scroll.viewport = viewport;
+        scroll.horizontal = false;
+        scroll.vertical = true;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 36f;
+        return viewport;
+    }
+
+    private void CreateJourneyStateImage(Transform parent, float x, float y, int state, string caption, int captionFontSize)
     {
         GameObject imageObject = new GameObject("Estado del Ajuntament", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         imageObject.transform.SetParent(parent, false);
@@ -867,7 +954,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         image.preserveAspect = true;
         image.color = GetOutcomeTint(state);
         image.raycastTarget = false;
-        CreateInfoText(parent, caption + "\n" + GetOutcomeStateName(state), x, y + 114f, 190f, 34f, 10, TextAnchor.UpperCenter);
+        CreateInfoText(parent, caption + "\n" + GetOutcomeStateName(state), x, y + 114f, 190f, 44f, captionFontSize, TextAnchor.UpperCenter);
     }
 
     private void CreateCommitmentInput(Transform parent, float x, float y, float width, float height)
@@ -881,11 +968,11 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         commitmentInput.contentType = InputField.ContentType.Standard;
         commitmentInput.lineType = InputField.LineType.MultiLineNewline;
 
-        Text text = CreateInfoText(fieldObject.transform, string.Empty, 8f, 4f, width - 16f, height - 8f, 12, TextAnchor.UpperLeft);
+        Text text = CreateInfoText(fieldObject.transform, string.Empty, 8f, 4f, width - 16f, height - 8f, 16, TextAnchor.UpperLeft);
         text.color = new Color32(37, 49, 54, 255);
         text.raycastTarget = true;
         commitmentInput.textComponent = text;
-        Text placeholder = CreateInfoText(fieldObject.transform, "Escribe aquí tu compromiso…", 8f, 4f, width - 16f, height - 8f, 12, TextAnchor.UpperLeft);
+        Text placeholder = CreateInfoText(fieldObject.transform, "Escribe aquí tu compromiso…", 8f, 4f, width - 16f, height - 8f, 16, TextAnchor.UpperLeft);
         placeholder.color = new Color32(120, 120, 120, 255);
         commitmentInput.placeholder = placeholder;
         commitmentInput.onValueChanged.AddListener(value => voluntaryCommitment = value);
