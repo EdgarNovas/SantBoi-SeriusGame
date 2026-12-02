@@ -54,6 +54,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     [SerializeField] private Text shiftTitle;
     [SerializeField] private Text shiftResult;
     [SerializeField] private Text reflection;
+    [SerializeField] private Sprite townHallSprite;
 
     [SerializeField] private Image timerCircle;
 
@@ -63,6 +64,8 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private readonly int[] previousShiftValueChanges = new int[ValueNames.Length];
     private readonly Dictionary<string, int> priorityCounts = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
     private GameObject infographicVisual;
+    private GameObject outcomeVisual;
+    private Text outcomeStateLabel;
     private DialogoNode currentNode;
     private int storyIndex;
     private int everydayIndex;
@@ -81,6 +84,8 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private bool storyStartCard;
     private bool followUpCard;
     private bool showingDebrief;
+    private int shiftStartState;
+    private bool shiftStartNeglected;
     private CardData hardestCard;
     private string lastReflection;
 
@@ -165,6 +170,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
 
     public void StartShift()
     {
+        StopAllCoroutines();
         followUps.Clear();
         storyIndex = everydayIndex = completed = storiesStarted = storiesContinued = 0;
         criticalEnd = dealAfterExit = false;
@@ -173,12 +179,17 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         hardestCard = null;
         priorityCounts.Clear();
         if (infographicVisual != null) Destroy(infographicVisual);
+        if (outcomeVisual != null) Destroy(outcomeVisual);
         infographicVisual = null;
+        outcomeVisual = null;
+        outcomeStateLabel = null;
         shiftResult.gameObject.SetActive(true);
         for (int index = 0; index < lowSince.Length; index++) lowSince[index] = -1;
         for (int index = 0; index < shiftValueChanges.Length; index++) shiftValueChanges[index] = 0;
         warning.text = string.Empty;
         tracker.ResetAll();
+        shiftStartNeglected = AreAllValuesNeglected();
+        shiftStartState = GetOutcomeState(GetAverageValue(), shiftStartNeglected);
         RefreshValues();
         shiftEnd.SetActive(false);
         reflection.gameObject.SetActive(false);
@@ -340,18 +351,157 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         card.gameObject.SetActive(false);
         choices.SetActive(false);
         warning.text = string.Empty;
-        if (shiftTitle != null)
-        {
-            shiftTitle.text = "Infografía de la jornada";
-            shiftTitle.resizeTextForBestFit = true;
-            shiftTitle.resizeTextMinSize = 22;
-            shiftTitle.resizeTextMaxSize = 28;
-        }
+        ConfigureEndPanel(520f, -230f);
+        if (shiftTitle != null) SetTitle("Cómo queda el Ajuntament");
         shiftResult.gameObject.SetActive(false);
-        BuildInfographicVisual();
+        BuildOutcomeVisual();
         reflection.gameObject.SetActive(false);
-        SetActionButton("Ver el debrief", ShowDebrief);
+        SetActionButton("Ver la infografía", ShowInfographic, -450f);
         shiftEnd.SetActive(true);
+    }
+
+    private void BuildOutcomeVisual()
+    {
+        outcomeVisual = new GameObject("Estado final del Ajuntament", typeof(RectTransform));
+        RectTransform root = outcomeVisual.GetComponent<RectTransform>();
+        root.SetParent(shiftEnd.transform, false);
+        SetTopLeftRect(root, 30f, 86f, 396f, 360f);
+
+        GameObject imageObject = new GameObject("Ajuntament y plaça", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        imageObject.transform.SetParent(root, false);
+        RectTransform imageRect = imageObject.GetComponent<RectTransform>();
+        SetTopLeftRect(imageRect, 22.9f, 0f, 357.9205f, 237f);
+        Image townHallImage = imageObject.GetComponent<Image>();
+        townHallImage.sprite = townHallSprite;
+        townHallImage.preserveAspect = true;
+        townHallImage.raycastTarget = false;
+
+        int initialState = shiftStartState;
+        int finalState = GetOutcomeState(GetAverageValue(), AreAllValuesNeglected());
+        townHallImage.color = GetOutcomeTint(initialState);
+        outcomeStateLabel = CreateInfoText(root.transform, "Al empezar · " + GetOutcomeStateName(initialState), 0f, 243f, 396f, 23f, 14, TextAnchor.MiddleCenter, FontStyle.Bold);
+        CreateInfoText(root.transform, BuildInstitutionSummary(), 5f, 271f, 386f, 82f, 16, TextAnchor.UpperCenter);
+
+        Button actionButton = shiftEnd.GetComponentInChildren<Button>(true);
+        if (actionButton != null) actionButton.interactable = false;
+        StartCoroutine(AnimateOutcome(townHallImage, initialState, finalState, actionButton));
+    }
+
+    private IEnumerator AnimateOutcome(Image image, int initialState, int finalState, Button actionButton)
+    {
+        const float duration = 1.25f;
+        float elapsed = 0f;
+        Color startTint = GetOutcomeTint(initialState);
+        Color endTint = GetOutcomeTint(finalState);
+        Vector3 startScale = Vector3.one * 0.97f;
+        image.rectTransform.localScale = startScale;
+
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / duration));
+            image.color = Color.Lerp(startTint, endTint, t);
+            image.rectTransform.localScale = Vector3.Lerp(startScale, Vector3.one, t);
+            yield return null;
+        }
+
+        image.color = endTint;
+        image.rectTransform.localScale = Vector3.one;
+        if (outcomeStateLabel != null) outcomeStateLabel.text = "Así queda · " + GetOutcomeStateName(finalState);
+        if (actionButton != null) actionButton.interactable = true;
+    }
+
+    private void ShowInfographic()
+    {
+        if (outcomeVisual != null) outcomeVisual.SetActive(false);
+        ConfigureEndPanel(430f, -299f);
+        if (shiftTitle != null) SetTitle("Infografía de la jornada");
+        BuildInfographicVisual();
+        SetActionButton("Ver el debrief", ShowDebrief);
+    }
+
+    private void SetTitle(string value)
+    {
+        shiftTitle.text = value;
+        shiftTitle.resizeTextForBestFit = true;
+        shiftTitle.resizeTextMinSize = 22;
+        shiftTitle.resizeTextMaxSize = 28;
+    }
+
+    private void ConfigureEndPanel(float height, float topPosition)
+    {
+        RectTransform panelRect = shiftEnd.GetComponent<RectTransform>();
+        panelRect.sizeDelta = new Vector2(panelRect.sizeDelta.x, height);
+        panelRect.anchoredPosition = new Vector2(panelRect.anchoredPosition.x, topPosition);
+    }
+
+    private int GetOutcomeState(float average, bool allNeglected)
+    {
+        if (allNeglected) return 5;
+        if (average >= 80f) return 0;
+        if (average >= 65f) return 1;
+        if (average >= 45f) return 2;
+        if (average >= 30f) return 3;
+        return 4;
+    }
+
+    private float GetAverageValue()
+    {
+        int total = 0;
+        for (int index = 0; index < ValueNames.Length; index++) total += tracker.Get((Values)index);
+        return (float)total / ValueNames.Length;
+    }
+
+    private bool AreAllValuesNeglected()
+    {
+        for (int index = 0; index < ValueNames.Length; index++)
+            if (tracker.Get((Values)index) > 5) return false;
+        return true;
+    }
+
+    private static Color GetOutcomeTint(int state)
+    {
+        switch (state)
+        {
+            case 0: return Color.white;
+            case 1: return new Color32(224, 224, 224, 255);
+            case 2: return new Color32(192, 192, 192, 255);
+            case 3: return new Color32(128, 128, 128, 255);
+            case 4: return new Color32(64, 64, 64, 255);
+            default: return new Color32(28, 28, 28, 255);
+        }
+    }
+
+    private static string GetOutcomeStateName(int state)
+    {
+        switch (state)
+        {
+            case 0: return "Muy bien";
+            case 1: return "Bien";
+            case 2: return "Normal";
+            case 3: return "Mal";
+            case 4: return "Muy mal";
+            default: return "Inexistente · modo anarquía";
+        }
+    }
+
+    private string BuildInstitutionSummary()
+    {
+        float citizens = (tracker.Get(Values.PARTICIPATION) + tracker.Get(Values.EMPATHY) + tracker.Get(Values.CARE)) / 3f;
+        float team = (tracker.Get(Values.PROACTIVITY) + tracker.Get(Values.COMMUNICATION) + tracker.Get(Values.RECOGNITION)) / 3f;
+        if (citizens >= 70f && team <= 40f)
+            return "Hoy el Ajuntament ha cuidado mucho a la ciudadanía, pero se ha olvidado de su propio equipo.";
+        if (team >= 70f && citizens <= 40f)
+            return "Hoy el Ajuntament ha sostenido a su equipo, pero ha escuchado poco a la ciudadanía.";
+        if (citizens >= 65f && team >= 65f)
+            return "Hoy el Ajuntament ha cuidado tanto a la ciudadanía como a su propio equipo.";
+        if (citizens <= 35f && team <= 35f)
+            return "Hoy el Ajuntament ha dejado desatendidas a la ciudadanía y a su propio equipo.";
+        if (citizens - team >= 15f)
+            return "Hoy el Ajuntament ha priorizado el bienestar de la ciudadanía por encima del cuidado del equipo.";
+        if (team - citizens >= 15f)
+            return "Hoy el Ajuntament ha protegido más a su equipo que la atención a la ciudadanía.";
+        return "Hoy el Ajuntament ha mantenido un equilibrio entre las necesidades de la ciudadanía y las de su equipo.";
     }
 
     private void BuildInfographicVisual()
@@ -469,6 +619,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
             showingDebrief = true;
             if (shiftTitle != null) shiftTitle.text = "Debrief con Cubètic";
             if (infographicVisual != null) infographicVisual.SetActive(false);
+            if (outcomeVisual != null) outcomeVisual.SetActive(false);
             shiftResult.gameObject.SetActive(true);
             shiftResult.supportRichText = true;
             shiftResult.text = "<b>DEBRIEF · Cubètic</b>\n\n" +
@@ -501,7 +652,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         StartShift();
     }
 
-    private void SetActionButton(string label, UnityEngine.Events.UnityAction action)
+    private void SetActionButton(string label, UnityEngine.Events.UnityAction action, float y = -360f)
     {
         Button actionButton = shiftEnd.GetComponentInChildren<Button>(true);
         if (actionButton == null) return;
@@ -510,6 +661,6 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         Text buttonLabel = actionButton.GetComponentInChildren<Text>(true);
         if (buttonLabel != null) buttonLabel.text = label;
         RectTransform buttonRect = actionButton.GetComponent<RectTransform>();
-        buttonRect.anchoredPosition = new Vector2(30f, -360f);
+        buttonRect.anchoredPosition = new Vector2(30f, y);
     }
 }

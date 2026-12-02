@@ -549,6 +549,7 @@ MonoBehaviour:
   shiftTitle: {fileID: 2043795551}
   shiftResult: {fileID: 413642527}
   reflection: {fileID: 1695981289}
+  townHallSprite: {fileID: 21300000, guid: d963a5ffbed886e4d93c86876cc5a0a0, type: 3}
   timerCircle: {fileID: 1784502277}
 --- !u!4 &278618408
 Transform:
