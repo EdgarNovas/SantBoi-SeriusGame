@@ -520,7 +520,8 @@ MonoBehaviour:
   cardsPerShift: 15
   cardsBetweenFollowUps: 2
   card: {fileID: 658522484}
-  cardUnactiveTimer: 5
+  minimumReadingTime: 0.8
+  cardBorder: {fileID: 658522481}
   tracker: {fileID: 365140632}
   valueBars:
   - {fileID: 571015687}
@@ -541,6 +542,8 @@ MonoBehaviour:
   preview: {fileID: 1883061857}
   leftLabel: {fileID: 1355276267}
   rightLabel: {fileID: 604863164}
+  leftChoiceButton: {fileID: 1068127118}
+  rightChoiceButton: {fileID: 1966948622}
   choices: {fileID: 1092994282}
   shiftEnd: {fileID: 1301572363}
   shiftTitle: {fileID: 2043795551}
