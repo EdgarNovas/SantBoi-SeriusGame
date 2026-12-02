@@ -51,6 +51,8 @@ public class CardMovement : GestureReceiver
     /// <summary>Fired when the card has finished leaving the screen.</summary>
     public event Action<CardMovement> OnExited;
 
+    internal Func<bool> CanConfirmChoice { private get; set; }
+
     State state = State.Idle;
 
     Vector3 homePosition;
@@ -176,6 +178,12 @@ public class CardMovement : GestureReceiver
 
     void Commit(CardChoice choice)
     {
+        if (CanConfirmChoice != null && !CanConfirmChoice())
+        {
+            if (state == State.Dragging) state = State.Returning;
+            return;
+        }
+
         float sign = choice == CardChoice.Right ? 1f : -1f;
 
         state = State.Leaving;

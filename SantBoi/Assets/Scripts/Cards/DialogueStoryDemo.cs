@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using Dialogo;
 using UnityEngine;
@@ -22,14 +23,18 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         "Proactivitat", "Comunicació", "Participació", "Reconeixement", "Empatia", "Cura"
     };
 
+    private const float BorderFlashPeriod = 0.05f;
+    private const int BorderFlashCount = 4;
+    private static readonly Color ReadingBorderColor = new Color32(231, 53, 65, 255);
+
     [Header("Cards")]
     [SerializeField] private DialoguesAssetMenu[] stories;
     [SerializeField] private CardData[] everydayCards;
     [SerializeField, Min(1)] private int cardsPerShift = 15;
     [SerializeField, Min(1)] private int cardsBetweenFollowUps = 2;
     [SerializeField] private Card card;
-    [SerializeField] private float cardUnactiveTimer = 5.0f;
-    private float timer;
+    [SerializeField, Min(0f)] private float minimumReadingTime = 0.8f;
+    [SerializeField] private SpriteRenderer cardBorder;
 
     [Header("Values")]
     [SerializeField] private ValueTracker tracker;
@@ -42,6 +47,8 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     [SerializeField] private Text preview;
     [SerializeField] private Text leftLabel;
     [SerializeField] private Text rightLabel;
+    [SerializeField] private Button leftChoiceButton;
+    [SerializeField] private Button rightChoiceButton;
     [SerializeField] private GameObject choices;
     [SerializeField] private GameObject shiftEnd;
     [SerializeField] private Text shiftTitle;
@@ -63,6 +70,11 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private int storiesStarted;
     private int storiesContinued;
     private bool waitingForChoice;
+    private bool requireReadingTime;
+    private bool readingLocked;
+    private double cardShownAt;
+    private Coroutine readingBorderFlash;
+    private Color normalBorderColor;
     private bool dealAfterExit;
     private bool criticalEnd;
     private bool previousShiftAvailable;
@@ -77,6 +89,8 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         card.OnChoiceMade += OnChoiceMade;
         card.OnExited += OnCardExited;
         card.Movement.OnDragProgress += PreviewChoice;
+        card.Movement.CanConfirmChoice = CanConfirmChoice;
+        normalBorderColor = cardBorder.color;
     }
 
     private void OnDisable()
@@ -84,18 +98,69 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         if (card == null) return;
         card.OnChoiceMade -= OnChoiceMade;
         card.OnExited -= OnCardExited;
-        if (card.Movement != null) card.Movement.OnDragProgress -= PreviewChoice;
+        card.Movement.OnDragProgress -= PreviewChoice;
+        card.Movement.CanConfirmChoice = null;
+        StopReadingBorderFlash();
     }
 
     private void Start() => StartShift();
 
     private void Update()
     {
-        if (timer <= 0f) return;
-        timer -= Time.deltaTime;
-        float progress = Mathf.Clamp01(timer / cardUnactiveTimer);
-        timerCircle.fillAmount = progress;
-        if (timer <= 0f) card.EnableCard(true);
+        if (!readingLocked) return;
+
+        double remaining = ReadingTimeRemaining;
+        if (remaining <= 0d)
+            SetReadingLock(false);
+        else
+            timerCircle.fillAmount = Mathf.Clamp01((float)(remaining / minimumReadingTime));
+    }
+
+    private double ReadingTimeRemaining => minimumReadingTime - (Time.unscaledTimeAsDouble - cardShownAt);
+
+    private bool CanConfirmChoice()
+    {
+        if (!waitingForChoice) return false;
+        if (ReadingTimeRemaining <= 0d) return true;
+
+        requireReadingTime = true;
+        SetReadingLock(true);
+        return false;
+    }
+
+    private void SetReadingLock(bool locked)
+    {
+        readingLocked = locked;
+        leftChoiceButton.interactable = !locked;
+        rightChoiceButton.interactable = !locked;
+        card.EnableCard(!locked);
+        timerCircle.fillAmount = locked ? Mathf.Clamp01((float)(ReadingTimeRemaining / minimumReadingTime)) : 0f;
+        PreviewChoice(0f);
+    }
+
+    private IEnumerator FlashReadingBorder()
+    {
+        double startedAt = Time.unscaledTimeAsDouble;
+        for (int phase = 0; phase < BorderFlashCount * 2; phase++)
+        {
+            cardBorder.color = phase % 2 == 0 ? ReadingBorderColor : normalBorderColor;
+            double phaseEndsAt = startedAt + (phase + 1) * (BorderFlashPeriod / 2f);
+            do
+            {
+                yield return null;
+            }
+            while (Time.unscaledTimeAsDouble < phaseEndsAt);
+        }
+
+        readingBorderFlash = null;
+    }
+
+    private void StopReadingBorderFlash()
+    {
+        if (readingBorderFlash == null) return;
+        StopCoroutine(readingBorderFlash);
+        readingBorderFlash = null;
+        cardBorder.color = normalBorderColor;
     }
 
     public void StartShift()
@@ -103,6 +168,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         followUps.Clear();
         storyIndex = everydayIndex = completed = storiesStarted = storiesContinued = 0;
         criticalEnd = dealAfterExit = false;
+        requireReadingTime = false;
         lastReflection = string.Empty;
         hardestCard = null;
         priorityCounts.Clear();
@@ -163,9 +229,13 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         rightLabel.text = $"{data.GetDecision(CardChoice.Right).Text}  →";
         choices.SetActive(true);
         waitingForChoice = true;
+        StopReadingBorderFlash();
         card.ShowNext(data);
-        timer = cardUnactiveTimer;
-        card.EnableCard(false);
+        cardShownAt = Time.unscaledTimeAsDouble;
+        bool lockNewCard = requireReadingTime && minimumReadingTime > 0f;
+        SetReadingLock(lockNewCard);
+        if (lockNewCard)
+            readingBorderFlash = StartCoroutine(FlashReadingBorder());
     }
 
     private void OnChoiceMade(Card chosenCard, CardChoice choice)
@@ -217,8 +287,8 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private void PreviewChoice(float progress)
     {
         foreach (Text arrow in valueArrows) arrow.text = string.Empty;
-        preview.text = string.Empty;
-        if (!waitingForChoice || Mathf.Abs(progress) < 0.08f) return;
+        preview.text = readingLocked ? "Lee la carta" : string.Empty;
+        if (readingLocked || !waitingForChoice || Mathf.Abs(progress) < 0.08f) return;
 
         bool isLeft = progress < 0f;
         CardDecision decision = card.Data.GetDecision(isLeft ? CardChoice.Left : CardChoice.Right);
@@ -264,6 +334,9 @@ public sealed class DialogueStoryDemo : MonoBehaviour
 
     private void EndShift()
     {
+        waitingForChoice = false;
+        SetReadingLock(false);
+        StopReadingBorderFlash();
         card.gameObject.SetActive(false);
         choices.SetActive(false);
         warning.text = string.Empty;
