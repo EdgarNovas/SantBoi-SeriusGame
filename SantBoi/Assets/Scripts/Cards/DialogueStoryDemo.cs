@@ -10,11 +10,13 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     {
         public readonly DialogoNode Node;
         public readonly int EligibleAfter;
+        public readonly string StoryName;
 
-        public FollowUp(DialogoNode node, int eligibleAfter)
+        public FollowUp(DialogoNode node, int eligibleAfter, string storyName)
         {
             Node = node;
             EligibleAfter = eligibleAfter;
+            StoryName = storyName;
         }
     }
 
@@ -32,6 +34,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     [SerializeField] private CardData[] everydayCards;
     [SerializeField, Min(1)] private int cardsPerShift = 15;
     [SerializeField, Min(1)] private int cardsBetweenFollowUps = 2;
+    [SerializeField, Min(1)] private int journeysPerPath = 3;
     [SerializeField] private Card card;
     [SerializeField, Min(0f)] private float minimumReadingTime = 0.8f;
     [SerializeField] private SpriteRenderer cardBorder;
@@ -63,15 +66,23 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private readonly int[] shiftValueChanges = new int[ValueNames.Length];
     private readonly int[] previousShiftValueChanges = new int[ValueNames.Length];
     private readonly Dictionary<string, int> priorityCounts = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> journeyPriorityCounts = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
+    private readonly int[] journeyValueChanges = new int[ValueNames.Length];
+    private readonly List<string> journeyShiftSummaries = new List<string>();
+    private readonly HashSet<string> journeyStoryNames = new HashSet<string>();
     private GameObject infographicVisual;
     private GameObject outcomeVisual;
+    private GameObject journeyFinalVisual;
     private Text outcomeStateLabel;
+    private Text outcomeSummaryLabel;
+    private InputField commitmentInput;
     private DialogoNode currentNode;
     private int storyIndex;
     private int everydayIndex;
     private int completed;
     private int storiesStarted;
     private int storiesContinued;
+    private int completedShifts;
     private bool waitingForChoice;
     private bool requireReadingTime;
     private bool readingLocked;
@@ -84,9 +95,15 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     private bool storyStartCard;
     private bool followUpCard;
     private bool showingDebrief;
+    private bool journeyStarted;
+    private bool shiftEnded;
     private int shiftStartState;
+    private int pathInitialState;
     private bool shiftStartNeglected;
     private CardData hardestCard;
+    private CardChoice hardestChoice;
+    private string currentStoryName;
+    private string voluntaryCommitment = string.Empty;
     private string lastReflection;
 
     private void OnEnable()
@@ -171,28 +188,47 @@ public sealed class DialogueStoryDemo : MonoBehaviour
     public void StartShift()
     {
         StopAllCoroutines();
+        shiftEnded = false;
         followUps.Clear();
         storyIndex = everydayIndex = completed = storiesStarted = storiesContinued = 0;
         criticalEnd = dealAfterExit = false;
         requireReadingTime = false;
         lastReflection = string.Empty;
+        currentStoryName = null;
         hardestCard = null;
+        hardestChoice = CardChoice.Left;
         priorityCounts.Clear();
         if (infographicVisual != null) Destroy(infographicVisual);
         if (outcomeVisual != null) Destroy(outcomeVisual);
+        if (journeyFinalVisual != null) Destroy(journeyFinalVisual);
         infographicVisual = null;
         outcomeVisual = null;
+        journeyFinalVisual = null;
         outcomeStateLabel = null;
+        outcomeSummaryLabel = null;
+        commitmentInput = null;
         shiftResult.gameObject.SetActive(true);
         for (int index = 0; index < lowSince.Length; index++) lowSince[index] = -1;
         for (int index = 0; index < shiftValueChanges.Length; index++) shiftValueChanges[index] = 0;
         warning.text = string.Empty;
-        tracker.ResetAll();
+
+        if (!journeyStarted)
+        {
+            tracker.ResetAll();
+            journeyStarted = true;
+            completedShifts = 0;
+            journeyPriorityCounts.Clear();
+            journeyShiftSummaries.Clear();
+            journeyStoryNames.Clear();
+            for (int index = 0; index < journeyValueChanges.Length; index++) journeyValueChanges[index] = 0;
+            pathInitialState = GetOutcomeState(GetAverageValue(), AreAllValuesNeglected());
+        }
         shiftStartNeglected = AreAllValuesNeglected();
         shiftStartState = GetOutcomeState(GetAverageValue(), shiftStartNeglected);
         RefreshValues();
         shiftEnd.SetActive(false);
         reflection.gameObject.SetActive(false);
+        card.gameObject.SetActive(true);
         DealNext();
     }
 
@@ -208,6 +244,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         }
 
         currentNode = null;
+        currentStoryName = null;
         int ready = completed >= 5
             ? followUps.FindIndex(followUp => followUp.EligibleAfter <= completed)
             : -1;
@@ -216,11 +253,13 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         if (ready >= 0)
         {
             currentNode = followUps[ready].Node;
+            currentStoryName = followUps[ready].StoryName;
             followUps.RemoveAt(ready);
         }
         else if (storyIndex < stories.Length)
         {
-            currentNode = stories[storyIndex++].GetRootNode();
+            DialoguesAssetMenu story = stories[storyIndex++];
+            currentNode = story.GetRootNode();
             storyStartCard = currentNode != null;
         }
 
@@ -234,6 +273,10 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         }
         storyStartCard &= storyCardAvailable;
         followUpCard &= storyCardAvailable;
+        if (storyCardAvailable && currentStoryName == null)
+            currentStoryName = data.Character != null ? data.Character.DisplayName : data.Id;
+        if (storyCardAvailable && !string.IsNullOrEmpty(currentStoryName))
+            journeyStoryNames.Add(currentStoryName);
 
         counter.text = $"{completed + 1} / {cardsPerShift}";
         leftLabel.text = $"←  {data.GetDecision(CardChoice.Left).Text}";
@@ -273,7 +316,11 @@ public sealed class DialogueStoryDemo : MonoBehaviour
 
         if (storyStartCard) storiesStarted++;
         if (followUpCard) storiesContinued++;
-        if (hardestCard == null || chosenData.Difficulty > hardestCard.Difficulty) hardestCard = chosenData;
+        if (hardestCard == null || chosenData.Difficulty > hardestCard.Difficulty)
+        {
+            hardestCard = chosenData;
+            hardestChoice = choice;
+        }
         completed++;
         RefreshValues();
         UpdateWarning();
@@ -282,7 +329,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         {
             lastReflection = chosenData.Debrief;
             DialogoNode destination = currentNode.GetCardDestination(choice);
-            if (destination != null) followUps.Add(new FollowUp(destination, completed + cardsBetweenFollowUps));
+            if (destination != null) followUps.Add(new FollowUp(destination, completed + cardsBetweenFollowUps, currentStoryName));
         }
     }
 
@@ -345,6 +392,9 @@ public sealed class DialogueStoryDemo : MonoBehaviour
 
     private void EndShift()
     {
+        if (shiftEnded) return;
+        shiftEnded = true;
+        ArchiveShift();
         waitingForChoice = false;
         SetReadingLock(false);
         StopReadingBorderFlash();
@@ -358,6 +408,23 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         reflection.gameObject.SetActive(false);
         SetActionButton("Ver la infografía", ShowInfographic, -450f);
         shiftEnd.SetActive(true);
+    }
+
+    private void ArchiveShift()
+    {
+        completedShifts++;
+        for (int index = 0; index < journeyValueChanges.Length; index++)
+            journeyValueChanges[index] += shiftValueChanges[index];
+        foreach (KeyValuePair<string, int> pair in priorityCounts)
+        {
+            journeyPriorityCounts.TryGetValue(pair.Key, out int currentCount);
+            journeyPriorityCounts[pair.Key] = currentCount + pair.Value;
+        }
+
+        string shiftSummary = $"J{completedShifts}: {completed} dilemas · {storiesStarted} iniciadas · {storiesContinued} continuadas" +
+            $" · P/P {CountPriority("Persona")}/{CountPriority("Procedimiento")}" +
+            $" · E/C {CountPriority("Equipo")}/{CountPriority("Ciudadanía")}";
+        journeyShiftSummaries.Add(shiftSummary);
     }
 
     private void BuildOutcomeVisual()
@@ -380,7 +447,7 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         int finalState = GetOutcomeState(GetAverageValue(), AreAllValuesNeglected());
         townHallImage.color = GetOutcomeTint(initialState);
         outcomeStateLabel = CreateInfoText(root.transform, "Al empezar · " + GetOutcomeStateName(initialState), 0f, 243f, 396f, 23f, 14, TextAnchor.MiddleCenter, FontStyle.Bold);
-        CreateInfoText(root.transform, BuildInstitutionSummary(), 5f, 271f, 386f, 82f, 16, TextAnchor.UpperCenter);
+        outcomeSummaryLabel = CreateInfoText(root.transform, BuildInstitutionSummary(), 5f, 271f, 386f, 82f, 16, TextAnchor.UpperCenter);
 
         Button actionButton = shiftEnd.GetComponentInChildren<Button>(true);
         if (actionButton != null) actionButton.interactable = false;
@@ -617,30 +684,76 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         if (!showingDebrief)
         {
             showingDebrief = true;
+            ConfigureEndPanel(520f, -230f);
             if (shiftTitle != null) shiftTitle.text = "Debrief con Cubètic";
             if (infographicVisual != null) infographicVisual.SetActive(false);
             if (outcomeVisual != null) outcomeVisual.SetActive(false);
             shiftResult.gameObject.SetActive(true);
             shiftResult.supportRichText = true;
-            shiftResult.text = "<b>DEBRIEF · Cubètic</b>\n\n" +
-                (hardestCard != null && !string.IsNullOrEmpty(hardestCard.Debrief)
-                    ? hardestCard.Debrief
-                    : lastReflection);
+            shiftResult.text = BuildDebriefContent();
+            shiftResult.resizeTextForBestFit = true;
+            shiftResult.resizeTextMinSize = 14;
+            shiftResult.resizeTextMaxSize = 18;
             shiftResult.rectTransform.anchoredPosition = new Vector2(30f, -70f);
-            shiftResult.rectTransform.sizeDelta = new Vector2(396f, 145f);
+            shiftResult.rectTransform.sizeDelta = new Vector2(396f, 185f);
             reflection.text = "¿Qué ha priorizado el Ajuntament?\n¿A quién ha afectado esta decisión?\n¿Qué pasaría si el Ajuntament hiciera esto siempre?";
             reflection.alignment = TextAnchor.UpperLeft;
             reflection.fontSize = 17;
             reflection.resizeTextForBestFit = true;
             reflection.resizeTextMinSize = 14;
             reflection.resizeTextMaxSize = 17;
-            reflection.rectTransform.anchoredPosition = new Vector2(30f, -220f);
-            reflection.rectTransform.sizeDelta = new Vector2(396f, 90f);
+            reflection.rectTransform.anchoredPosition = new Vector2(30f, -270f);
+            reflection.rectTransform.sizeDelta = new Vector2(396f, 105f);
             reflection.gameObject.SetActive(true);
-            SetActionButton("Nueva jornada", StartNextShift);
+            SetActionButton("Volver a Sant Boi", FinishDailyDebrief, -450f);
             return;
         }
-        StartNextShift();
+        FinishDailyDebrief();
+    }
+
+    private string BuildDebriefContent()
+    {
+        if (hardestCard == null) return "<b>La jornada no ha registrado ninguna decisión.\n\nTercera vía:</b> continuar el camino con una nueva jornada.";
+
+        CardDecision decision = hardestCard.GetDecision(hardestChoice);
+        List<string> reinforced = new List<string>();
+        List<string> neglected = new List<string>();
+        foreach (ValueEffect effect in decision.Effects)
+        {
+            string valueName = SpanishValueName(effect.Value);
+            if (effect.Amount > 0 && !reinforced.Contains(valueName)) reinforced.Add(valueName);
+            if (effect.Amount < 0 && !neglected.Contains(valueName)) neglected.Add(valueName);
+        }
+
+        string valueConflict = "La decisión ponía en tensión " +
+            (reinforced.Count > 0 ? string.Join(", ", reinforced) : "los valores del servicio") +
+            (neglected.Count > 0 ? " con " + string.Join(", ", neglected) + "." : ".");
+        string debrief = hardestCard.Debrief ?? string.Empty;
+        const string thirdWayMarker = "Tercera vía:";
+        int thirdWayIndex = debrief.IndexOf(thirdWayMarker, System.StringComparison.OrdinalIgnoreCase);
+        string thirdWay = thirdWayIndex >= 0
+            ? debrief.Substring(thirdWayIndex + thirdWayMarker.Length).Trim()
+            : debrief.Trim();
+        if (string.IsNullOrWhiteSpace(thirdWay))
+            thirdWay = "No hay una tercera vía escrita para esta carta todavía.";
+
+        string characterName = hardestCard.Character != null ? hardestCard.Character.DisplayName : hardestCard.Id;
+        return $"<b>La carta más difícil · {characterName}</b>\n{hardestCard.Text}\n\n" +
+            $"<b>Qué valores chocaban</b>\n{valueConflict}\n\n" +
+            $"<b>Tercera vía de Cubètic</b>\n{thirdWay}";
+    }
+
+    private static string SpanishValueName(Values value)
+    {
+        switch (value)
+        {
+            case Values.PROACTIVITY: return "proactividad";
+            case Values.COMMUNICATION: return "comunicación";
+            case Values.PARTICIPATION: return "participación";
+            case Values.RECOGNITION: return "reconocimiento";
+            case Values.EMPATHY: return "empatía";
+            default: return "cuidado";
+        }
     }
 
     private void StartNextShift()
@@ -650,6 +763,138 @@ public sealed class DialogueStoryDemo : MonoBehaviour
         previousShiftAvailable = true;
         showingDebrief = false;
         StartShift();
+    }
+
+    private void FinishDailyDebrief()
+    {
+        if (completedShifts >= journeysPerPath)
+        {
+            ShowFinalGameScreen();
+            return;
+        }
+
+        ShowSantBoiView(false);
+    }
+
+    private void ShowSantBoiView(bool isHome)
+    {
+        ConfigureEndPanel(520f, -230f);
+        SetTitle(isHome ? "Sant Boi" : "Sant Boi · Jornada completada");
+        if (infographicVisual != null) infographicVisual.SetActive(false);
+        if (journeyFinalVisual != null) journeyFinalVisual.SetActive(false);
+        if (outcomeVisual != null)
+        {
+            outcomeVisual.SetActive(true);
+            if (outcomeStateLabel != null)
+                outcomeStateLabel.text = (isHome ? "Estado actual · " : "Así queda · ") + GetOutcomeStateName(GetOutcomeState(GetAverageValue(), AreAllValuesNeglected()));
+            if (outcomeSummaryLabel != null) outcomeSummaryLabel.text = BuildInstitutionSummary();
+        }
+        shiftResult.gameObject.SetActive(false);
+        reflection.gameObject.SetActive(false);
+        if (isHome)
+            SetActionButton("Nueva partida", StartNewJourney, -450f);
+        else
+            SetActionButton($"Empezar jornada {completedShifts + 1} de {journeysPerPath}", StartNextShift, -450f);
+        shiftEnd.SetActive(true);
+    }
+
+    private void StartNewJourney()
+    {
+        journeyStarted = false;
+        showingDebrief = false;
+        previousShiftAvailable = false;
+        voluntaryCommitment = string.Empty;
+        if (shiftEnd != null) shiftEnd.SetActive(false);
+        StartShift();
+    }
+
+    private void ShowFinalGameScreen()
+    {
+        ConfigureEndPanel(650f, -165f);
+        SetTitle("Final del camí");
+        if (outcomeVisual != null) outcomeVisual.SetActive(false);
+        if (infographicVisual != null) infographicVisual.SetActive(false);
+        shiftResult.gameObject.SetActive(false);
+        reflection.gameObject.SetActive(false);
+        BuildJourneyFinalVisual();
+        SetActionButton("Volver a Sant Boi", () => ShowSantBoiView(true), -575f);
+        shiftEnd.SetActive(true);
+    }
+
+    private void BuildJourneyFinalVisual()
+    {
+        if (journeyFinalVisual != null) Destroy(journeyFinalVisual);
+        journeyFinalVisual = new GameObject("Resumen final del camí", typeof(RectTransform));
+        RectTransform root = journeyFinalVisual.GetComponent<RectTransform>();
+        root.SetParent(shiftEnd.transform, false);
+        SetTopLeftRect(root, 30f, 54f, 396f, 510f);
+
+        CreateInfoText(root.transform, "El Ajuntament al final del camí", 0f, 0f, 396f, 22f, 15, TextAnchor.MiddleLeft, FontStyle.Bold);
+        CreateJourneyStateImage(root.transform, 0f, 28f, pathInitialState, "Inicio · autodiagnóstico");
+        CreateJourneyStateImage(root.transform, 204f, 28f, GetOutcomeState(GetAverageValue(), AreAllValuesNeglected()), $"Final · jornada {completedShifts}");
+
+        CreateInfoText(root.transform, "Infografía del recorrido", 0f, 190f, 396f, 20f, 15, TextAnchor.MiddleLeft, FontStyle.Bold);
+        string shiftText = journeyShiftSummaries.Count == 0 ? "Sin jornadas registradas." : string.Join("\n", journeyShiftSummaries);
+        CreateInfoText(root.transform, shiftText, 0f, 214f, 396f, 51f, 10, TextAnchor.UpperLeft);
+        List<string> stories = new List<string>(journeyStoryNames);
+        stories.Sort(System.StringComparer.OrdinalIgnoreCase);
+        CreateInfoText(root.transform, "Historias: " + (stories.Count == 0 ? "ninguna" : string.Join(" · ", stories)), 0f, 266f, 396f, 31f, 10, TextAnchor.UpperLeft);
+
+        int strongest = 0;
+        int weakest = 0;
+        for (int i = 1; i < journeyValueChanges.Length; i++)
+        {
+            if (journeyValueChanges[i] > journeyValueChanges[strongest]) strongest = i;
+            if (journeyValueChanges[i] < journeyValueChanges[weakest]) weakest = i;
+        }
+        CreateInfoText(root.transform, $"Más reforzado: {ValueNames[strongest]} ({journeyValueChanges[strongest]:+0;-#}) · Más descuidado: {ValueNames[weakest]} ({journeyValueChanges[weakest]:+0;-#})", 0f, 298f, 396f, 30f, 10, TextAnchor.MiddleLeft);
+        CreateAxisBarRow(root.transform, 331f, "Persona", CountJourneyPriority("Persona"), "Procedimiento", CountJourneyPriority("Procedimiento"));
+        CreateAxisBarRow(root.transform, 365f, "Equipo", CountJourneyPriority("Equipo"), "Ciudadanía", CountJourneyPriority("Ciudadanía"));
+
+        int level = Mathf.Clamp(Mathf.CeilToInt(GetAverageValue() / 20f), 1, 5);
+        CreateInfoText(root.transform, $"Nivel Influètic/a · {level}/5", 0f, 397f, 396f, 24f, 15, TextAnchor.MiddleLeft, FontStyle.Bold);
+        CreateInfoText(root.transform, "¿Qué compromiso quieres llevarte? (voluntario y privado)", 0f, 423f, 396f, 26f, 11, TextAnchor.MiddleLeft);
+        CreateCommitmentInput(root.transform, 0f, 452f, 396f, 52f);
+    }
+
+    private void CreateJourneyStateImage(Transform parent, float x, float y, int state, string caption)
+    {
+        GameObject imageObject = new GameObject("Estado del Ajuntament", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        imageObject.transform.SetParent(parent, false);
+        SetTopLeftRect(imageObject.GetComponent<RectTransform>(), x, y, 190f, 112f);
+        Image image = imageObject.GetComponent<Image>();
+        image.sprite = townHallSprite;
+        image.preserveAspect = true;
+        image.color = GetOutcomeTint(state);
+        image.raycastTarget = false;
+        CreateInfoText(parent, caption + "\n" + GetOutcomeStateName(state), x, y + 114f, 190f, 34f, 10, TextAnchor.UpperCenter);
+    }
+
+    private void CreateCommitmentInput(Transform parent, float x, float y, float width, float height)
+    {
+        GameObject fieldObject = new GameObject("Compromiso voluntario", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(InputField));
+        fieldObject.transform.SetParent(parent, false);
+        SetTopLeftRect(fieldObject.GetComponent<RectTransform>(), x, y, width, height);
+        Image background = fieldObject.GetComponent<Image>();
+        background.color = new Color32(255, 255, 255, 220);
+        commitmentInput = fieldObject.GetComponent<InputField>();
+        commitmentInput.contentType = InputField.ContentType.Standard;
+        commitmentInput.lineType = InputField.LineType.MultiLineNewline;
+
+        Text text = CreateInfoText(fieldObject.transform, string.Empty, 8f, 4f, width - 16f, height - 8f, 12, TextAnchor.UpperLeft);
+        text.color = new Color32(37, 49, 54, 255);
+        text.raycastTarget = true;
+        commitmentInput.textComponent = text;
+        Text placeholder = CreateInfoText(fieldObject.transform, "Escribe aquí tu compromiso…", 8f, 4f, width - 16f, height - 8f, 12, TextAnchor.UpperLeft);
+        placeholder.color = new Color32(120, 120, 120, 255);
+        commitmentInput.placeholder = placeholder;
+        commitmentInput.onValueChanged.AddListener(value => voluntaryCommitment = value);
+        commitmentInput.text = voluntaryCommitment;
+    }
+
+    private int CountJourneyPriority(string label)
+    {
+        return journeyPriorityCounts.TryGetValue(label, out int count) ? count : 0;
     }
 
     private void SetActionButton(string label, UnityEngine.Events.UnityAction action, float y = -360f)
