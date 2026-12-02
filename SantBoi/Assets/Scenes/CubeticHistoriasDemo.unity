@@ -520,7 +520,7 @@ MonoBehaviour:
   cardsPerShift: 15
   cardsBetweenFollowUps: 2
   card: {fileID: 658522484}
-  cardUnactiveTimer: 0.1
+  cardUnactiveTimer: 5
   tracker: {fileID: 365140632}
   valueBars:
   - {fileID: 571015687}
