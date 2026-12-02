@@ -519,6 +519,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 1e0a9b68c8ad51849b29df92ab515607, type: 2}
   cardsPerShift: 15
   cardsBetweenFollowUps: 2
+  journeysPerPath: 3
   card: {fileID: 658522484}
   minimumReadingTime: 0.8
   cardBorder: {fileID: 658522481}
@@ -549,6 +550,7 @@ MonoBehaviour:
   shiftTitle: {fileID: 2043795551}
   shiftResult: {fileID: 413642527}
   reflection: {fileID: 1695981289}
+  townHallSprite: {fileID: 21300000, guid: d963a5ffbed886e4d93c86876cc5a0a0, type: 3}
   timerCircle: {fileID: 1784502277}
 --- !u!4 &278618408
 Transform:
