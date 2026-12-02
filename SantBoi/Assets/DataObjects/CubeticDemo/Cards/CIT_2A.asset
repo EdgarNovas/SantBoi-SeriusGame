@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 2
   debrief: "Resolver hoy frente a resolver para muchas personas m\xE1s adelante.
     Tercera v\xEDa: atender lo urgente hoy y apuntarlas para el taller."
+  decisionAxis: 1
+  leftPriorityLabel: Procedimiento
+  rightPriorityLabel: Persona
   left:
     text: "Os propongo un taller en el casal otro d\xEDa."
     effects:

@@ -20,6 +20,9 @@ MonoBehaviour:
   mainValue: 0
   difficulty: 1
   debrief: 
+  decisionAxis: 2
+  leftPriorityLabel: "Ciudadan\xEDa"
+  rightPriorityLabel: Equipo
   left:
     text: Reorganizo la ruta con el equipo.
     effects:

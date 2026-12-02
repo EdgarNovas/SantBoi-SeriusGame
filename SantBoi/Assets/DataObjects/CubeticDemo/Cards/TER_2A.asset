@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 2
   debrief: "Seguir el procedimiento frente a adelantarse a que el conflicto crezca.
     Tercera v\xEDa: tramitar la queja y, a la vez, explicar a Jordi c\xF3mo regularizarse."
+  decisionAxis: 1
+  leftPriorityLabel: Procedimiento
+  rightPriorityLabel: Persona
   left:
     text: "Lo paso a inspecci\xF3n, como cualquier caso."
     effects:

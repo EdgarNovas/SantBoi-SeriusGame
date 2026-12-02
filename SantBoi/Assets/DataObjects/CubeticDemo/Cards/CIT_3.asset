@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 2
   debrief: "Una buena idea frente a la carga del equipo. Tercera v\xEDa: que el taller
     lo den por turnos varias personas del servicio."
+  decisionAxis: 2
+  leftPriorityLabel: "Ciudadan\xEDa"
+  rightPriorityLabel: Equipo
   left:
     text: Lo propongo a Rosa como parte del servicio.
     effects:

@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 1
   debrief: "Arreglar el problema frente a cuidar a la persona. Tercera v\xEDa: corregirlo
     juntos para que \xE9l vea el error sin sentirse se\xF1alado."
+  decisionAxis: 1
+  leftPriorityLabel: Persona
+  rightPriorityLabel: Procedimiento
   left:
     text: "Se lo digo en privado y le pregunto c\xF3mo est\xE1."
     effects:

@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 3
   debrief: "Reconocer un error ante tu jefa frente a protegerte. Tercera v\xEDa:
     contarlo y proponer a la vez c\xF3mo tratar las urgencias a partir de ahora."
+  decisionAxis: 0
+  leftPriorityLabel: 
+  rightPriorityLabel: 
   left:
     text: "Le cuento todo, incluido lo de Jordi y N\xFAria."
     effects:

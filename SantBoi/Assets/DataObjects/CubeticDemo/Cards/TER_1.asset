@@ -22,6 +22,9 @@ MonoBehaviour:
   debrief: "Chocaban el trato igual para todos y la urgencia de un vecino. Tercera
     v\xEDa: explicarle si existe un tr\xE1mite urgente para fiestas y ayudarle a
     pedirlo."
+  decisionAxis: 1
+  leftPriorityLabel: Procedimiento
+  rightPriorityLabel: Persona
   left:
     text: Va por orden, como todas.
     effects:

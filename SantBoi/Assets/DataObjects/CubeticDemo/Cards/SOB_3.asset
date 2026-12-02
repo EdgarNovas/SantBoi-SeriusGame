@@ -22,6 +22,9 @@ MonoBehaviour:
   debrief: "Proteger a un compa\xF1ero frente a la verdad cuando el problema ya ha
     salido fuera. Tercera v\xEDa: contarlo y pedir que se trate como sobrecarga,
     no como falta."
+  decisionAxis: 0
+  leftPriorityLabel: 
+  rightPriorityLabel: 
   left:
     text: "S\xED. Le explico lo que le pasa a Marc."
     effects:

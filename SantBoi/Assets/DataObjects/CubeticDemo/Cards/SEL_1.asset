@@ -20,6 +20,9 @@ MonoBehaviour:
   mainValue: 1
   difficulty: 1
   debrief: 
+  decisionAxis: 0
+  leftPriorityLabel: 
+  rightPriorityLabel: 
   left:
     text: Aviso y pido que otro revise todo el lote.
     effects:

@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 1
   debrief: "El trabajo que no se ve tambi\xE9n sostiene el servicio. Tercera v\xEDa:
     si la memoria est\xE1 cerrada, agradec\xE9rselo de otra forma ese mismo mes."
+  decisionAxis: 1
+  leftPriorityLabel: Persona
+  rightPriorityLabel: Procedimiento
   left:
     text: "Pido que lo a\xF1adan a la memoria."
     effects:

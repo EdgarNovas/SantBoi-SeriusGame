@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 1
   debrief: "Actuar antes de que el error llegue al vecino frente a ce\xF1irte a tu
     parte. Tercera v\xEDa: avisar a quien revisa para que lo corrija en su paso."
+  decisionAxis: 1
+  leftPriorityLabel: Persona
+  rightPriorityLabel: Procedimiento
   left:
     text: Lo corrijo y aviso hoy mismo.
     effects:

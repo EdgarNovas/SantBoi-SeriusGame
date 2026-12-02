@@ -4,6 +4,9 @@ using UnityEngine;
 
 public enum Values { PROACTIVITY, COMMUNICATION, PARTICIPATION, RECOGNITION, EMPATHY, CARE }
 
+/// <summary>Priority axis represented by the two choices on a card.</summary>
+public enum DecisionAxis { None, PersonVsProcedure, TeamVsCitizenship }
+
 /// <summary>A change applied to one value.</summary>
 [Serializable]
 public struct ValueEffect
@@ -48,6 +51,11 @@ public class CardData : ScriptableObject
     [SerializeField, Min(0)] int difficulty;
     [SerializeField, TextArea(2, 6)] string debrief;
 
+    [Header("Decision axis (optional)")]
+    [SerializeField] DecisionAxis decisionAxis;
+    [SerializeField] string leftPriorityLabel;
+    [SerializeField] string rightPriorityLabel;
+
     [Header("Left decision")]
     [SerializeField] CardDecision left = new CardDecision();
 
@@ -61,6 +69,9 @@ public class CardData : ScriptableObject
     public Values MainValue => mainValue;
     public int Difficulty => difficulty;
     public string Debrief => debrief;
+    public DecisionAxis Axis => decisionAxis;
+    public string LeftPriorityLabel => leftPriorityLabel;
+    public string RightPriorityLabel => rightPriorityLabel;
 
     /// <summary>Returns the decision for the chosen side.</summary>
     public CardDecision GetDecision(CardChoice choice) => choice == CardChoice.Left ? left : right;

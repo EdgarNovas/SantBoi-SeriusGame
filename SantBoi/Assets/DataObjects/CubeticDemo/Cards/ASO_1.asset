@@ -21,6 +21,9 @@ MonoBehaviour:
   difficulty: 1
   debrief: "Decidir r\xE1pido frente a contar con quien se ve afectado. Tercera v\xEDa:
     decidir un horario provisional y revisarlo con el barrio en un mes."
+  decisionAxis: 2
+  leftPriorityLabel: "Ciudadan\xEDa"
+  rightPriorityLabel: Equipo
   left:
     text: "Propongo a Rosa una reuni\xF3n con la asociaci\xF3n."
     effects:
